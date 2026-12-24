@@ -6,10 +6,8 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Small persistent index used by the Universal Files area.
- *
- * It intentionally stores only paths/metadata chosen by the user (favorites,
- * recents and trash restore locations), never document contents.
+ * Metadados do gerenciador universal de arquivos.
+ * Favoritos e recentes agora usam LibraryStore como fonte única.
  */
 object UniversalFilesStore {
     private const val PREFS = "nerdora_universal_files"
@@ -17,21 +15,51 @@ object UniversalFilesStore {
     private const val RECENTS = "recents"
     private const val TRASH_MAP = "trash_map"
     private const val TRASH_MAP_CORRUPT_BACKUP = "trash_map_corrupt_backup"
-    private const val MAX_RECENTS = 80
+    private const val MIGRATED = "unified_metadata_migrated"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun favorites(context: Context): Set<String> =
-        prefs(context).getStringSet(FAVORITES, emptySet())?.toSet() ?: emptySet()
+    private fun ensureMigrated(context: Context) {
+        if (prefs(context).getBoolean(MIGRATED, false)) return
 
-    fun isFavorite(context: Context, path: String): Boolean =
-        favorites(context).contains(path)
+        val legacyFavorites = prefs(context).getStringSet(FAVORITES, emptySet())?.toSet().orEmpty()
+        legacyFavorites.forEach { path ->
+            if (path.isNotBlank()) LibraryStore.setFileFavorite(context, path, true)
+        }
+
+        val raw = prefs(context).getString(RECENTS, "[]").orEmpty()
+        val legacyRecents = runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    array.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        }.getOrDefault(emptyList())
+
+        legacyRecents.asReversed().forEach { LibraryStore.recordOpenedFile(context, it) }
+
+        prefs(context).edit()
+            .putBoolean(MIGRATED, true)
+            .remove(FAVORITES)
+            .remove(RECENTS)
+            .apply()
+    }
+
+    fun favorites(context: Context): Set<String> {
+        ensureMigrated(context)
+        return LibraryStore.favoriteFilePaths(context)
+    }
+
+    fun isFavorite(context: Context, path: String): Boolean {
+        ensureMigrated(context)
+        return LibraryStore.isFileFavorite(context, path)
+    }
 
     fun setFavorite(context: Context, path: String, favorite: Boolean) {
-        val current = favorites(context).toMutableSet()
-        if (favorite) current += path else current -= path
-        prefs(context).edit().putStringSet(FAVORITES, current).apply()
+        ensureMigrated(context)
+        LibraryStore.setFileFavorite(context, path, favorite)
     }
 
     fun toggleFavorite(context: Context, path: String): Boolean {
@@ -41,31 +69,18 @@ object UniversalFilesStore {
     }
 
     fun recentPaths(context: Context): List<String> {
-        val raw = prefs(context).getString(RECENTS, "[]").orEmpty()
-        return runCatching {
-            val array = JSONArray(raw)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val value = array.optString(i)
-                    if (value.isNotBlank()) add(value)
-                }
-            }
-        }.getOrDefault(emptyList())
+        ensureMigrated(context)
+        return LibraryStore.recentFilePaths(context)
     }
 
     fun markOpened(context: Context, path: String) {
-        if (path.isBlank()) return
-        val list = recentPaths(context).toMutableList()
-        list.remove(path)
-        list.add(0, path)
-        while (list.size > MAX_RECENTS) list.removeLast()
-        val array = JSONArray()
-        list.forEach { array.put(it) }
-        prefs(context).edit().putString(RECENTS, array.toString()).apply()
+        ensureMigrated(context)
+        LibraryStore.recordOpenedFile(context, path)
     }
 
     fun clearRecents(context: Context) {
-        prefs(context).edit().remove(RECENTS).apply()
+        ensureMigrated(context)
+        LibraryStore.clearFileHistory(context)
     }
 
     /** P0: commit() síncrono; retorna false se não gravou. */
@@ -114,24 +129,33 @@ object UniversalFilesStore {
     }
 
     fun prune(context: Context) {
-        val fav = favorites(context).filter { File(it).exists() }.toSet()
-        val recent = recentPaths(context).filter { File(it).exists() }.take(MAX_RECENTS)
+        ensureMigrated(context)
+        LibraryStore.pruneFileMetadata(context)
         // P0: o registro agora é gravado antes de mover; se o arquivo ainda
         // está no lugar original, o movimento está em andamento e o registro
         // não pode ser podado.
         val trash = trashEntries(context).filter { (trashed, original) ->
             File(trashed).exists() || File(original).exists()
         }
-
-        val arr = JSONArray()
-        recent.forEach { arr.put(it) }
         val obj = JSONObject()
         trash.forEach { (key, value) -> obj.put(key, value) }
+        prefs(context).edit().putString(TRASH_MAP, obj.toString()).apply()
+    }
 
+    fun exportJson(context: Context): JSONObject {
+        ensureMigrated(context)
+        return JSONObject().apply {
+            val trash = JSONObject()
+            trashEntries(context).forEach { (path, original) -> trash.put(path, original) }
+            put("trash_map", trash)
+        }
+    }
+
+    fun importJson(context: Context, obj: JSONObject) {
+        val trash = obj.optJSONObject("trash_map") ?: JSONObject()
         prefs(context).edit()
-            .putStringSet(FAVORITES, fav)
-            .putString(RECENTS, arr.toString())
-            .putString(TRASH_MAP, obj.toString())
+            .putString(TRASH_MAP, trash.toString())
+            .putBoolean(MIGRATED, true)
             .apply()
     }
 }
