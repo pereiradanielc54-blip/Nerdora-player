@@ -2112,18 +2112,8 @@ jobs:
           t, n = re.subn(quick, lambda _: quick_code, t, count=1, flags=re.S)
           assert n == 1, "scanQuickPublicFolders não encontrada"
 
-          old = """            val paths = withContext(Dispatchers.IO) { UniversalFileIndexCache.readPaths(context) }
-              val quickPaths = withContext(Dispatchers.IO) { scanQuickPublicFolders(root) }
-              val mergedPaths = (paths + quickPaths).distinct()
-            allFiles = withContext(Dispatchers.IO) {
-                mergedPaths.asSequence().map(::File).filterNot(::isInsideNerdoraTrash).map(::deviceItem).toList()
-            }
-            scanLimited = UniversalFileIndexCache.wasLimited(context)
-            if (mergedPaths.size != paths.size) {
-                withContext(Dispatchers.IO) {
-                    UniversalFileIndexCache.replace(context, mergedPaths, scanLimited)
-                }
-            }"""
+          start = t.index("            val paths = withContext(Dispatchers.IO) { UniversalFileIndexCache.readPaths(context) }")
+          end = t.index("\n        } else {", start)
           new = """            val paths = withContext(Dispatchers.IO) { UniversalFileIndexCache.readPaths(context) }
             val cachedItems = withContext(Dispatchers.IO) {
                 paths.asSequence().map(::File).filter { it.exists() && it.isFile }
@@ -2142,8 +2132,7 @@ jobs:
                 allFiles = (cachedItems + additions).distinctBy { it.file.absolutePath }
                 withContext(Dispatchers.IO) { UniversalFileIndexCache.replace(context, mergedPaths, scanLimited) }
             }"""
-          assert old in t, "Fluxo do índice em cache não encontrado"
-          t = t.replace(old, new, 1)
+          t = t[:start] + new + t[end:]
           p.write_text(t, encoding="utf-8")
           PY
           sed -i -E 's/versionCode = [0-9]+/versionCode = 92/' extracted_project/app/build.gradle.kts
