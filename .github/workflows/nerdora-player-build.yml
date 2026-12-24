@@ -2207,6 +2207,23 @@ jobs:
           grep -q 'setPackage("com.google.android.youtube")' app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
           echo "Nerdora Player v0.9.31 validado."
 
+      - name: Diagnóstico temporário — fontes finais de Arquivos
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/diagnostic-source"
+          cp app/src/main/java/com/nerdora/player/ui/FilesScreen.kt "$GITHUB_WORKSPACE/diagnostic-source/FilesScreen.kt"
+          cp app/src/main/java/com/nerdora/player/UniversalFileIndexCache.kt "$GITHUB_WORKSPACE/diagnostic-source/UniversalFileIndexCache.kt"
+          cp app/src/main/java/com/nerdora/player/StorageAnalyzer.kt "$GITHUB_WORKSPACE/diagnostic-source/StorageAnalyzer.kt"
+          cp app/src/main/java/com/nerdora/player/ui/StorageAnalyzerUi.kt "$GITHUB_WORKSPACE/diagnostic-source/StorageAnalyzerUi.kt"
+      - name: Enviar fontes de diagnóstico
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nerdora-files-diagnostic-source
+          path: diagnostic-source/
+          retention-days: 1
+
       - name: Compilar APK Release (assinado só em push)
         id: build
         working-directory: ${{ steps.android.outputs.project_dir }}
