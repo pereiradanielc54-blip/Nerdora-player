@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="/docx/font-aliases.css" />
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #ffffff; }
+    body {
+      display: flex; flex-direction: column; overflow: hidden;
+      font-family: system-ui, sans-serif; color: #1c1c22;
+      -webkit-text-size-adjust: 100%;
+    }
+    #notice {
+      display: none; padding: 6px 12px; font-size: 12px;
+      background: #fff4d6; color: #6b5510; border-bottom: 1px solid #e8d9a0;
+    }
+    #colHeader {
+      flex: 0 0 auto; overflow: hidden; background: #f0f0f4;
+      border-bottom: 1px solid #c9c9d4; height: 24px;
+    }
+    #colHeaderInner { display: flex; height: 24px; will-change: transform; }
+    .colHeaderCell {
+      flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; color: #55555f; border-right: 1px solid #dcdce4;
+      box-sizing: border-box; background: #f0f0f4;
+    }
+    .colHeaderCell.corner { position: sticky; left: 0; z-index: 6; }
+    #frozenRows {
+      flex: 0 0 auto; overflow: hidden; display: none;
+      border-bottom: 2px solid #b9b9c9; background: #fff;
+    }
+    #frozenInner { will-change: transform; }
+    #gridWrap { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
+    #spacer { position: relative; }
+    .gridRow { display: flex; box-sizing: border-box; }
+    .rowHeader {
+      position: sticky; left: 0; z-index: 5; flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: center;
+      background: #f0f0f4; color: #55555f; font-size: 11px;
+      border-right: 1px solid #c9c9d4; border-bottom: 1px solid #e2e2ea;
+      box-sizing: border-box;
+    }
+    .cell {
+      display: flex; align-items: center; box-sizing: border-box;
+      border-right: 1px solid #e2e2ea; border-bottom: 1px solid #e2e2ea;
+      padding: 0 4px; overflow: hidden; background: #fff; font-size: 14px;
+    }
+    .cell.covered { border-right-color: transparent; border-bottom-color: transparent; }
+    .cell.merged { z-index: 2; }
+    .cell.frozenCol, .colHeaderCell.frozenCol {
+      position: sticky; z-index: 4; box-shadow: 1px 0 0 #c9c9d4;
+    }
+    .cellText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cellText.wrap { white-space: normal; word-break: break-word; }
+    #bottomBar {
+      flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+      background: #181820; padding: 6px 8px;
+    }
+    #tabs { flex: 1 1 auto; display: flex; gap: 4px; overflow-x: auto; }
+    .tab {
+      border: 0; cursor: pointer; white-space: nowrap;
+      background: #2a2a36; color: #cfcfe0; border-radius: 999px;
+      min-height: 40px; padding: 0 16px; font-size: 13px;
+    }
+    .tab.active { background: #7c5cff; color: #fff; }
+    #zoomBar { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+    #zoomBar button {
+      border: 0; background: transparent; color: #fff; cursor: pointer;
+      min-width: 44px; height: 44px; border-radius: 999px; font-size: 19px; padding: 0 10px;
+    }
+    #zoomBar button:active { background: rgba(255,255,255,.18); }
+    #zoomFit { font-size: 12px !important; }
+    #zoomLabel { color: #cfcfe0; font-size: 12px; min-width: 42px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="notice"></div>
+  <div id="colHeader"><div id="colHeaderInner"></div></div>
+  <div id="frozenRows"></div>
+  <div id="gridWrap"><div id="spacer"></div></div>
+  <div id="bottomBar">
+    <div id="tabs"></div>
+    <div id="zoomBar">
+      <button id="zoomOut" aria-label="Diminuir zoom">−</button>
+      <span id="zoomLabel">100%</span>
+      <button id="zoomIn" aria-label="Aumentar zoom">+</button>
+      <button id="zoomFit">Ajustar</button>
+    </div>
+  </div>
+  <script src="exceljs.min.js"></script>
+  <script src="xlsx-viewer.js"></script>
+</body>
+</html>

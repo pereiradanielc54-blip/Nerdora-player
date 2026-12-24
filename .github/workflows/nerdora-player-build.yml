@@ -1986,6 +1986,48 @@ jobs:
           grep -q 'trash_map_corrupt_backup' extracted_project/app/src/main/java/com/nerdora/player/UniversalFilesStore.kt
           echo "v0.9.30: P0 de perda de dados aplicado (ponto de commit, cópia verificada, registro antes de mover, recuperação de órfãos)."
 
+      - name: Aplicar leitores novos de Word e Excel v0.9.31
+        shell: bash
+        run: |
+          set -euo pipefail
+          UI="extracted_project/app/src/main/java/com/nerdora/player/ui"
+          DOCX_ASSETS="extracted_project/app/src/main/assets/docx_renderer"
+          XLSX_ASSETS="extracted_project/app/src/main/assets/xlsx_renderer"
+          cp .github/overlays/v0.9.31/DocumentWebView.kt "$UI/DocumentWebView.kt"
+          cp .github/overlays/v0.9.31/HighFidelityDocxViewer.kt "$UI/HighFidelityDocxViewer.kt"
+          cp .github/overlays/v0.9.31/HighFidelityXlsxViewer.kt "$UI/HighFidelityXlsxViewer.kt"
+          cp .github/overlays/v0.9.31/docx-viewer.html "$DOCX_ASSETS/viewer.html"
+          cp .github/overlays/v0.9.31/xlsx-viewer.html "$XLSX_ASSETS/viewer.html"
+          cp .github/overlays/v0.9.31/xlsx-viewer.js "$XLSX_ASSETS/xlsx-viewer.js"
+          rm -rf /tmp/nerdora-exceljs-v0931
+          mkdir -p /tmp/nerdora-exceljs-v0931
+          cd /tmp/nerdora-exceljs-v0931
+          npm init -y >/dev/null
+          npm install --silent --ignore-scripts --no-fund exceljs@4.4.0
+          cp node_modules/exceljs/dist/exceljs.min.js "$GITHUB_WORKSPACE/$XLSX_ASSETS/exceljs.min.js"
+          cp node_modules/exceljs/LICENSE "$GITHUB_WORKSPACE/$XLSX_ASSETS/licenses/exceljs-LICENSE.txt"
+          cd "$GITHUB_WORKSPACE"
+          rm -f "$XLSX_ASSETS/fortune-viewer.js" "$XLSX_ASSETS/fortune-sheet.css"
+          rm -f "$XLSX_ASSETS/licenses/fortune-excel-LICENSE.txt" "$XLSX_ASSETS/licenses/fortune-sheet-core-LICENSE.txt" "$XLSX_ASSETS/licenses/fortune-sheet-react-LICENSE.txt" "$XLSX_ASSETS/licenses/react-LICENSE.txt" "$XLSX_ASSETS/licenses/react-dom-LICENSE.txt"
+          sed -i -E 's/versionCode = [0-9]+/versionCode = 91/' extracted_project/app/build.gradle.kts
+          sed -i -E 's/versionName = "[^"]+"/versionName = "0.9.31"/' extracted_project/app/build.gradle.kts
+          grep -q 'versionName = "0.9.31"' extracted_project/app/build.gradle.kts
+          grep -q 'nerdora.local' "$UI/DocumentWebView.kt"
+          grep -q 'shouldInterceptRequest' "$UI/DocumentWebView.kt"
+          grep -q 'blockNetworkLoads = true' "$UI/DocumentWebView.kt"
+          ! grep -q 'android.util.Base64' "$UI/HighFidelityDocxViewer.kt" "$UI/HighFidelityXlsxViewer.kt"
+          grep -q 'fetch("/documento")' "$DOCX_ASSETS/viewer.html"
+          grep -q 'zoomFit' "$DOCX_ASSETS/viewer.html"
+          grep -q 'fetch("/documento")' "$XLSX_ASSETS/xlsx-viewer.js"
+          grep -q 'buildSheetModel' "$XLSX_ASSETS/xlsx-viewer.js"
+          test -s "$XLSX_ASSETS/exceljs.min.js"
+          test -s "$XLSX_ASSETS/licenses/exceljs-LICENSE.txt"
+          test ! -e "$XLSX_ASSETS/fortune-viewer.js"
+          test ! -e "$XLSX_ASSETS/fortune-sheet.css"
+          node --check "$XLSX_ASSETS/xlsx-viewer.js"
+          node --check "$XLSX_ASSETS/exceljs.min.js"
+          echo "v0.9.31: leitores novos aplicados (fluxo local sem base64, Word ajustado à tela, Excel leve somente-leitura)."
+
       - name: Encontrar projeto Android
         id: android
         shell: bash
@@ -2062,7 +2104,7 @@ jobs:
         run: |
           grep -q 'rootProject.name = "NerdoraPlayer"' settings.gradle.kts
           grep -q 'applicationId = "com.nerdora.player"' app/build.gradle.kts
-          grep -q 'versionName = "0.9.30"' app/build.gradle.kts
+          grep -q 'versionName = "0.9.31"' app/build.gradle.kts
           test -f app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
           test -f app/src/main/java/com/nerdora/player/DocumentOpenActivity.kt
           grep -q 'android:name=".DocumentOpenActivity"' app/src/main/AndroidManifest.xml
@@ -2084,16 +2126,17 @@ jobs:
           test -s app/src/main/assets/docx_renderer/fonts/carlito-400.woff2
           grep -q 'DocumentKind.DOCX -> HighFidelityDocxViewer' app/src/main/java/com/nerdora/player/ui/DocumentViewerScreen.kt
           test -f app/src/main/java/com/nerdora/player/ui/HighFidelityXlsxViewer.kt
-          test -s app/src/main/assets/xlsx_renderer/fortune-viewer.js
-          test -s app/src/main/assets/xlsx_renderer/fortune-sheet.css
-          test -s app/src/main/assets/xlsx_renderer/licenses/fortune-sheet-react-LICENSE.txt
-          test -s app/src/main/assets/xlsx_renderer/licenses/fortune-excel-LICENSE.txt
+          test -s app/src/main/assets/xlsx_renderer/exceljs.min.js
+          test -s app/src/main/assets/xlsx_renderer/xlsx-viewer.js
+          test -s app/src/main/assets/xlsx_renderer/licenses/exceljs-LICENSE.txt
+          test -f app/src/main/java/com/nerdora/player/ui/DocumentWebView.kt
           grep -q 'DocumentKind.XLSX -> HighFidelityXlsxViewer' app/src/main/java/com/nerdora/player/ui/DocumentViewerScreen.kt
           grep -q 'scanQuickPublicFolders(root)' app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
-          grep -q 'fortune-sheet.css' app/src/main/assets/xlsx_renderer/viewer.html
-          grep -q 'fortune-viewer.js' app/src/main/assets/xlsx_renderer/viewer.html
+          grep -q 'exceljs.min.js' app/src/main/assets/xlsx_renderer/viewer.html
+          grep -q 'xlsx-viewer.js' app/src/main/assets/xlsx_renderer/viewer.html
+          test ! -e app/src/main/assets/xlsx_renderer/fortune-viewer.js
+          test ! -e app/src/main/assets/xlsx_renderer/fortune-sheet.css
           test ! -e app/src/main/assets/xlsx_renderer/officekit-viewer.js
-          test ! -e app/src/main/assets/xlsx_renderer/exceljs.min.js
           test ! -e app/src/main/assets/xlsx_renderer/luckyexcel.umd.js
           test ! -e app/src/main/assets/xlsx_renderer/luckysheet
           test -s app/src/main/java/com/nerdora/player/ui/NerdoraOfficialBottomBar.kt
@@ -2162,7 +2205,7 @@ jobs:
           test -f app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
           grep -q 'AppScreen.YOUTUBE -> YouTubeScreen' app/src/main/java/com/nerdora/player/ui/NerdoraPlayerApp.kt
           grep -q 'setPackage("com.google.android.youtube")' app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
-          echo "Nerdora Player v0.9.30 validado."
+          echo "Nerdora Player v0.9.31 validado."
 
       - name: Compilar APK Release (assinado só em push)
         id: build
@@ -2262,8 +2305,8 @@ jobs:
           SUMS="final-apk/SHA256SUMS.txt"
           test -s "$APK"
           test -s "$SUMS"
-          TITLE="Nerdora Player v${VERSION} — Correções de segurança de arquivos (P0)"
-          NOTES="Nerdora Player v${VERSION}: versão de correção, sem função nova. Corrige riscos de perda de arquivo ao mover/copiar (cancelar ou falhar não apaga mais o destino já movido, cópia de pasta é conferida antes de apagar a origem, destino dentro da própria origem é recusado), registra cofre e lixeira antes de mover, recupera itens órfãos do cofre e preserva registro corrompido em backup. A compilação automática também foi fechada: assinatura só em publicação oficial e arquivo de conferência SHA256SUMS.txt junto do APK."
+          TITLE="Nerdora Player v${VERSION} — Leitores novos de Word e Excel"
+          NOTES="Nerdora Player v${VERSION}: leitores de Word e Excel refeitos. O documento agora abre por fluxo local, sem carregar o arquivo inteiro codificado na memória, com progresso em etapas (lendo, interpretando, desenhando) e limite de tamanho conferido antes de abrir. Word: página ajustada à largura da tela ao abrir, zoom por botões e volta ao ajuste. Excel: leitor leve somente-leitura no lugar do editor pesado, com abas, células mescladas, estilos, formatos de número/data/moeda, painéis congelados e rolagem que só desenha as linhas visíveis. Gráficos e imagens de planilha continuam fora do leitor interno; use Abrir em outro app para esses casos."
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "ERRO: a release $TAG já existe e não será sobrescrita. Suba a versão (versionCode/versionName) para publicar de novo."
             exit 1
