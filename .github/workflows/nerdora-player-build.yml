@@ -2212,10 +2212,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$GITHUB_WORKSPACE/diagnostic-source"
-          cp app/src/main/java/com/nerdora/player/ui/FilesScreen.kt "$GITHUB_WORKSPACE/diagnostic-source/FilesScreen.kt"
-          cp app/src/main/java/com/nerdora/player/UniversalFileIndexCache.kt "$GITHUB_WORKSPACE/diagnostic-source/UniversalFileIndexCache.kt"
-          cp app/src/main/java/com/nerdora/player/StorageAnalyzer.kt "$GITHUB_WORKSPACE/diagnostic-source/StorageAnalyzer.kt"
-          cp app/src/main/java/com/nerdora/player/ui/StorageAnalyzerUi.kt "$GITHUB_WORKSPACE/diagnostic-source/StorageAnalyzerUi.kt"
+          cp extracted_project/app/src/main/java/com/nerdora/player/ui/FilesScreen.kt "$GITHUB_WORKSPACE/diagnostic-source/FilesScreen.kt"
+          cp extracted_project/app/src/main/java/com/nerdora/player/UniversalFileIndexCache.kt "$GITHUB_WORKSPACE/diagnostic-source/UniversalFileIndexCache.kt"
+          cp extracted_project/app/src/main/java/com/nerdora/player/StorageAnalyzer.kt "$GITHUB_WORKSPACE/diagnostic-source/StorageAnalyzer.kt"
+          cp extracted_project/app/src/main/java/com/nerdora/player/ui/StorageAnalyzerUi.kt "$GITHUB_WORKSPACE/diagnostic-source/StorageAnalyzerUi.kt"
       - name: Enviar fontes de diagnóstico
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
