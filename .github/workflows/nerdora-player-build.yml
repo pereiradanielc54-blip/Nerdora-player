@@ -1,4 +1,4 @@
-name: Nerdora Player - Build v0.9.29 Authorized Downloads
+name: Nerdora Player - Build v0.9.30 P0 perda de dados e CI fechado
 
 on:
   workflow_dispatch:
@@ -9,8 +9,13 @@ on:
     tags:
       - 'v*'
 
+# P0: leitura por padrão. Escrita só no job de release, em push na main.
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
@@ -20,12 +25,17 @@ jobs:
   build:
     name: Compilar Nerdora Player
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      status: ${{ steps.build.outputs.status }}
 
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
         with:
           lfs: true
+          persist-credentials: false
 
       - name: Encontrar pacote base
         id: archive
@@ -486,7 +496,7 @@ jobs:
           mkdir -p /tmp/nerdora-docx-web
           cd /tmp/nerdora-docx-web
           npm init -y >/dev/null 2>&1
-          npm install --silent --no-audit --no-fund \
+          npm install --silent --ignore-scripts --no-fund \
             docx-renderer@0.2.2 \
             jszip@3.10.1 \
             lodash@4.17.21 \
@@ -590,7 +600,7 @@ jobs:
           mkdir -p /tmp/nerdora-xlsx-web
           cd /tmp/nerdora-xlsx-web
           npm init -y >/dev/null 2>&1
-          npm install --silent --no-audit --no-fund \
+          npm install --silent --ignore-scripts --no-fund \
             luckysheet@2.1.13 \
             luckyexcel@1.0.0
 
@@ -1048,7 +1058,7 @@ jobs:
           mkdir -p /tmp/nerdora-exceljs
           cd /tmp/nerdora-exceljs
           npm init -y >/dev/null 2>&1
-          npm install --silent --no-audit --no-fund exceljs@4.4.0
+          npm install --silent --ignore-scripts --no-fund exceljs@4.4.0
 
           cp node_modules/exceljs/dist/exceljs.min.js "$GITHUB_WORKSPACE/$ASSETS/exceljs.min.js"
           cp node_modules/exceljs/LICENSE "$GITHUB_WORKSPACE/$ASSETS/licenses/exceljs-LICENSE.txt"
@@ -1140,7 +1150,7 @@ jobs:
           mkdir -p /tmp/nerdora-officekit
           cd /tmp/nerdora-officekit
           npm init -y >/dev/null 2>&1
-          npm install --silent --no-audit --no-fund \
+          npm install --silent --ignore-scripts --no-fund \
             @office-kit/xlsx@0.21.1 \
             esbuild@0.25.9 \
             exceljs@4.4.0
@@ -1259,7 +1269,7 @@ jobs:
           mkdir -p /tmp/nerdora-fortune
           cd /tmp/nerdora-fortune
           npm init -y >/dev/null 2>&1
-          npm install --silent --no-audit --no-fund \
+          npm install --silent --ignore-scripts --no-fund \
             @fortune-sheet/react@1.0.4 \
             @corbe30/fortune-excel@2.3.3 \
             react@18.2.0 \
@@ -1953,6 +1963,29 @@ jobs:
           grep -q 'android.permission.INTERNET' extracted_project/app/src/main/AndroidManifest.xml
           echo "v0.9.29: gerenciador inicial de downloads diretos autorizados aplicado."
 
+      - name: Aplicar P0 perda de dados v0.9.30
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .github/overlays/v0.9.30/FileOperationEngine.kt extracted_project/app/src/main/java/com/nerdora/player/FileOperationEngine.kt
+          cp .github/overlays/v0.9.30/FileBulkOperations.kt extracted_project/app/src/main/java/com/nerdora/player/FileBulkOperations.kt
+          cp .github/overlays/v0.9.30/PrivateVaultStore.kt extracted_project/app/src/main/java/com/nerdora/player/PrivateVaultStore.kt
+          cp .github/overlays/v0.9.30/UniversalFilesStore.kt extracted_project/app/src/main/java/com/nerdora/player/UniversalFilesStore.kt
+          sed -i -E 's/versionCode = [0-9]+/versionCode = 90/' extracted_project/app/build.gradle.kts
+          sed -i -E 's/versionName = "[^"]+"/versionName = "0.9.30"/' extracted_project/app/build.gradle.kts
+          grep -q 'versionName = "0.9.30"' extracted_project/app/build.gradle.kts
+          grep -q 'var committed = false' extracted_project/app/src/main/java/com/nerdora/player/FileOperationEngine.kt
+          grep -q 'if (!committed && request.conflictPolicy != FileConflictPolicy.REPLACE)' extracted_project/app/src/main/java/com/nerdora/player/FileOperationEngine.kt
+          grep -q 'fun verifyCopy' extracted_project/app/src/main/java/com/nerdora/player/FileOperationEngine.kt
+          grep -q 'fun dedupeOverlapping' extracted_project/app/src/main/java/com/nerdora/player/FileOperationEngine.kt
+          grep -q 'staging.exists() && target.exists()' extracted_project/app/src/main/java/com/nerdora/player/FileOperationEngine.kt
+          grep -q 'fun verifyCopy' extracted_project/app/src/main/java/com/nerdora/player/FileBulkOperations.kt
+          grep -q 'entries_corrupt_backup' extracted_project/app/src/main/java/com/nerdora/player/PrivateVaultStore.kt
+          grep -q 'recovered-' extracted_project/app/src/main/java/com/nerdora/player/PrivateVaultStore.kt
+          grep -q 'ENTRY_GRACE_MS' extracted_project/app/src/main/java/com/nerdora/player/PrivateVaultStore.kt
+          grep -q 'trash_map_corrupt_backup' extracted_project/app/src/main/java/com/nerdora/player/UniversalFilesStore.kt
+          echo "v0.9.30: P0 de perda de dados aplicado (ponto de commit, cópia verificada, registro antes de mover, recuperação de órfãos)."
+
       - name: Encontrar projeto Android
         id: android
         shell: bash
@@ -1987,7 +2020,10 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      # P0: assinatura só em push (main ou tag). Pull request e execução
+      # manual compilam sem segredos e geram APK não assinado.
       - name: Restaurar e validar chave permanente
+        if: github.event_name == 'push'
         id: signing
         shell: bash
         env:
@@ -2026,7 +2062,7 @@ jobs:
         run: |
           grep -q 'rootProject.name = "NerdoraPlayer"' settings.gradle.kts
           grep -q 'applicationId = "com.nerdora.player"' app/build.gradle.kts
-          grep -q 'versionName = "0.9.29"' app/build.gradle.kts
+          grep -q 'versionName = "0.9.30"' app/build.gradle.kts
           test -f app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
           test -f app/src/main/java/com/nerdora/player/DocumentOpenActivity.kt
           grep -q 'android:name=".DocumentOpenActivity"' app/src/main/AndroidManifest.xml
@@ -2126,25 +2162,31 @@ jobs:
           test -f app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
           grep -q 'AppScreen.YOUTUBE -> YouTubeScreen' app/src/main/java/com/nerdora/player/ui/NerdoraPlayerApp.kt
           grep -q 'setPackage("com.google.android.youtube")' app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
-          echo "Nerdora Player v0.9.29 validado."
+          echo "Nerdora Player v0.9.30 validado."
 
-      - name: Compilar APK Release assinado
+      - name: Compilar APK Release (assinado só em push)
         id: build
         working-directory: ${{ steps.android.outputs.project_dir }}
         shell: bash
         env:
-          NERDORA_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
-          NERDORA_KEYSTORE_PASSWORD: ${{ secrets.NERDORA_KEYSTORE_PASSWORD }}
-          NERDORA_KEY_ALIAS: ${{ secrets.NERDORA_KEY_ALIAS }}
-          NERDORA_KEY_PASSWORD: ${{ secrets.NERDORA_KEY_PASSWORD }}
+          # P0: fora de push, nenhuma senha/caminho de chave chega ao build.
+          NERDORA_KEYSTORE_PATH: ${{ github.event_name == 'push' && steps.signing.outputs.keystore_path || '' }}
+          NERDORA_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.NERDORA_KEYSTORE_PASSWORD || '' }}
+          NERDORA_KEY_ALIAS: ${{ github.event_name == 'push' && secrets.NERDORA_KEY_ALIAS || '' }}
+          NERDORA_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.NERDORA_KEY_PASSWORD || '' }}
         run: |
           set +e
+          if [ -z "$NERDORA_KEYSTORE_PATH" ]; then
+            # Ausência total das variáveis: release sem assinatura.
+            unset NERDORA_KEYSTORE_PATH NERDORA_KEYSTORE_PASSWORD NERDORA_KEY_ALIAS NERDORA_KEY_PASSWORD
+            echo "Build NÃO assinado (evento sem push): APK apenas para teste, sem chave de produção."
+          fi
           gradle --no-daemon :app:assembleRelease -PNERDORA_GITHUB_REPOSITORY="$GITHUB_REPOSITORY" --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/nerdora-player-build.log"
           STATUS=${PIPESTATUS[0]}
           echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           exit 0
 
-      - name: Preparar e verificar APK assinado
+      - name: Preparar e verificar APK
         if: steps.build.outputs.status == '0'
         shell: bash
         run: |
@@ -2154,44 +2196,34 @@ jobs:
           APK=$(find "$PROJECT/app/build/outputs/apk/release" -type f -name '*.apk' | head -n 1)
           test -n "$APK"
           mkdir -p final-apk
-          FINAL="final-apk/Nerdora-Player-v${VERSION}.apk"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            FINAL="final-apk/Nerdora-Player-v${VERSION}.apk"
+          else
+            FINAL="final-apk/Nerdora-Player-v${VERSION}-unsigned.apk"
+          fi
           cp "$APK" "$FINAL"
 
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$FINAL"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+            test -n "$APKSIGNER"
+            "$APKSIGNER" verify --verbose --print-certs "$FINAL"
+          else
+            echo "APK NÃO assinado (build de teste, sem chave de produção): $FINAL"
+          fi
 
-          sha256sum "$FINAL" | tee final-apk/SHA256SUMS.txt
+          (cd final-apk && sha256sum "$(basename "$FINAL")" | tee SHA256SUMS.txt)
           ls -lh final-apk/
 
       - name: Publicar APK
         if: steps.build.outputs.status == '0'
         uses: actions/upload-artifact@v4
         with:
-          name: Nerdora-Player-v${{ steps.version.outputs.version }}
+          name: Nerdora-Player-v${{ steps.version.outputs.version }}${{ github.event_name != 'push' && '-unsigned' || '' }}
           path: |
             final-apk/*.apk
             final-apk/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publicar Release pública v0.9.28 assinada
-        if: steps.build.outputs.status == '0' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          TAG="v${VERSION}"
-          APK="final-apk/Nerdora-Player-v${VERSION}.apk"
-          TITLE="Nerdora Player v${VERSION} — Downloads autorizados"
-          NOTES="Nerdora Player v${VERSION}: adiciona gerenciador de downloads para links diretos HTTP/HTTPS autorizados, com fila persistente do Android, notificações, progresso e destino na pasta Downloads. Não extrai streams do YouTube, não contorna DRM nem restrições de acesso. Mantém as funções de arquivos, Cofre, Lixeira, leitores de documentos, players locais e a área oficial do YouTube."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-          else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
-          fi
 
       - name: Mostrar erro
         if: steps.build.outputs.status != '0'
@@ -2199,3 +2231,41 @@ jobs:
         run: |
           tail -n 220 nerdora-player-build.log
           exit 1
+
+  # P0: publicação em job separado — é o único com permissão de escrita,
+  # e só roda em push na main com build assinado com sucesso.
+  release:
+    name: Publicar release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.status == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar APK assinado do build
+        uses: actions/download-artifact@v4
+        with:
+          name: Nerdora-Player-v${{ needs.build.outputs.version }}
+          path: final-apk
+
+      - name: Publicar Release pública assinada
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.build.outputs.version }}"
+          TAG="v${VERSION}"
+          APK="final-apk/Nerdora-Player-v${VERSION}.apk"
+          SUMS="final-apk/SHA256SUMS.txt"
+          test -s "$APK"
+          test -s "$SUMS"
+          TITLE="Nerdora Player v${VERSION} — Correções de segurança de arquivos (P0)"
+          NOTES="Nerdora Player v${VERSION}: versão de correção, sem função nova. Corrige riscos de perda de arquivo ao mover/copiar (cancelar ou falhar não apaga mais o destino já movido, cópia de pasta é conferida antes de apagar a origem, destino dentro da própria origem é recusado), registra cofre e lixeira antes de mover, recupera itens órfãos do cofre e preserva registro corrompido em backup. A compilação automática também foi fechada: assinatura só em publicação oficial e arquivo de conferência SHA256SUMS.txt junto do APK."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "ERRO: a release $TAG já existe e não será sobrescrita. Suba a versão (versionCode/versionName) para publicar de novo."
+            exit 1
+          fi
+          gh release create "$TAG" "$APK" "$SUMS" --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
