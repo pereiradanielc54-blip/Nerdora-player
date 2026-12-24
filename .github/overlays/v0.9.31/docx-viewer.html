@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="font-aliases.css" />
+  <style>
+    html, body { margin: 0; padding: 0; background: #e7e7eb; min-height: 100%; }
+    body { overflow-x: auto; overflow-y: auto; -webkit-text-size-adjust: 100%; }
+    #styles { display: none; }
+    #doc { min-height: 100vh; padding: 12px 0 84px; }
+    #scaleWrap { transform-origin: top left; }
+    .docx-wrapper { background: transparent !important; padding: 0 !important; }
+    section.docx {
+      margin: 12px auto !important;
+      box-shadow: 0 2px 12px rgba(0,0,0,.22);
+    }
+    * { box-sizing: border-box; }
+    #zoomBar {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      display: none; align-items: center; gap: 4px; z-index: 50;
+      background: rgba(24,24,32,.92); border-radius: 999px; padding: 6px;
+      box-shadow: 0 4px 18px rgba(0,0,0,.35);
+      font-family: system-ui, sans-serif;
+    }
+    #zoomBar button {
+      border: 0; background: transparent; color: #fff; cursor: pointer;
+      min-width: 48px; height: 48px; border-radius: 999px;
+      font-size: 20px; line-height: 1; padding: 0 14px;
+    }
+    #zoomBar button:active { background: rgba(255,255,255,.18); }
+    #zoomFit { font-size: 13px !important; }
+    #zoomLabel { color: #cfcfe0; font-size: 12px; min-width: 44px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="styles"></div>
+  <div id="doc"><div id="scaleWrap"></div></div>
+  <div id="zoomBar">
+    <button id="zoomOut" aria-label="Diminuir zoom">−</button>
+    <span id="zoomLabel">100%</span>
+    <button id="zoomIn" aria-label="Aumentar zoom">+</button>
+    <button id="zoomFit">Ajustar</button>
+  </div>
+
+  <script src="jszip.min.js"></script>
+  <script src="lodash.min.js"></script>
+  <script src="konva.min.js"></script>
+  <script src="docx-renderer.umd.js"></script>
+  <script>
+    (() => {
+      const MAX_BYTES = 50 * 1024 * 1024;
+      let observer = null;
+      let renderResult = null;
+      let fitScale = 1;
+      let zoomFactor = 1; // 1 = ajustado à largura da tela
+
+      const bridge = window.NerdoraDoc || {};
+      const progress = (stage) => { try { bridge.onProgress && bridge.onProgress(stage); } catch (_) {} };
+      const fail = (message) => { try { bridge.onError && bridge.onError(message); } catch (_) {} };
+
+      function pages() {
+        return Array.from(document.querySelectorAll("section.docx"));
+      }
+
+      function naturalPageWidth() {
+        const first = pages()[0];
+        if (!first) return 0;
+        // Largura real da folha renderizada (A4 ≈ 794px), sem a escala aplicada.
+        return first.offsetWidth || first.getBoundingClientRect().width / currentScale() || 0;
+      }
+
+      function currentScale() { return fitScale * zoomFactor; }
+
+      function applyScale(keepScrollRatio) {
+        const wrap = document.getElementById("scaleWrap");
+        const doc = document.getElementById("doc");
+        const scale = currentScale();
+        const ratio = keepScrollRatio && doc.scrollHeight > 0
+          ? (window.scrollY + window.innerHeight / 2) / doc.scrollHeight
+          : null;
+        wrap.style.transform = "scale(" + scale + ")";
+        wrap.style.width = (naturalPageWidth() + 24) + "px";
+        // Compensa a altura: transform não muda o tamanho ocupado no layout.
+        doc.style.height = (wrap.scrollHeight * scale + 96) + "px";
+        document.getElementById("zoomLabel").textContent =
+          Math.round(zoomFactor * 100) + "%";
+        if (ratio !== null) {
+          window.scrollTo(window.scrollX, ratio * doc.scrollHeight - window.innerHeight / 2);
+        }
+      }
+
+      function fitToWidth() {
+        const width = naturalPageWidth();
+        if (!width) return;
+        fitScale = Math.min(2, Math.max(0.2, (window.innerWidth - 16) / (width + 24)));
+        zoomFactor = 1;
+        applyScale(false);
+        window.scrollTo(0, 0);
+      }
+
+      function setZoom(factor) {
+        zoomFactor = Math.min(4, Math.max(0.5, factor));
+        applyScale(true);
+      }
+
+      document.getElementById("zoomIn").addEventListener("click", () => setZoom(zoomFactor * 1.25));
+      document.getElementById("zoomOut").addEventListener("click", () => setZoom(zoomFactor / 1.25));
+      document.getElementById("zoomFit").addEventListener("click", fitToWidth);
+
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (zoomFactor === 1) fitToWidth(); }, 200);
+      });
+
+      function notifyPageVisibility(list) {
+        if (!list.length || !window.IntersectionObserver) {
+          try { bridge.onPageChanged && bridge.onPageChanged(1, Math.max(1, list.length)); } catch (_) {}
+          return;
+        }
+        if (observer) observer.disconnect();
+        const pageMap = new Map(list.map((el, index) => [el, index + 1]));
+        observer = new IntersectionObserver((entries) => {
+          let best = null;
+          for (const entry of entries) {
+            if (!best || entry.intersectionRatio > best.intersectionRatio) best = entry;
+          }
+          if (best && best.intersectionRatio > 0) {
+            try {
+              bridge.onPageChanged &&
+                bridge.onPageChanged(pageMap.get(best.target) || 1, list.length);
+            } catch (_) {}
+          }
+        }, { threshold: [0.05, 0.2, 0.4, 0.6, 0.8] });
+        list.forEach(page => observer.observe(page));
+      }
+
+      async function start() {
+        try {
+          if (!window.docx || typeof window.docx.render !== "function") {
+            throw new Error("Motor docx-renderer não carregou.");
+          }
+          progress("lendo");
+          const response = await fetch("/documento");
+          if (!response.ok) throw new Error("Não foi possível ler o arquivo DOCX.");
+          const buffer = await response.arrayBuffer();
+          if (!buffer.byteLength) throw new Error("O arquivo DOCX está vazio.");
+          if (buffer.byteLength > MAX_BYTES) {
+            throw new Error("Este DOCX tem mais de 50 MB, acima do limite do leitor interno. Use “Abrir em outro app” no topo.");
+          }
+
+          progress("interpretando");
+          await document.fonts.ready;
+          const body = document.getElementById("scaleWrap");
+          const styles = document.getElementById("styles");
+
+          progress("desenhando");
+          renderResult = await window.docx.render(new Uint8Array(buffer), body, styles, {
+            breakPages: true,
+            ignoreFonts: false,
+            ignoreHeight: false,
+            ignoreWidth: false,
+            ignoreImageWrap: false,
+            ignoreTableWrap: false,
+            renderHeaders: true,
+            renderFooters: true,
+            renderFootnotes: true,
+            renderEndnotes: true,
+            useBase64URL: true,
+            debug: false
+          });
+
+          await document.fonts.ready;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+          const resultPages = Array.isArray(renderResult && renderResult.pages)
+            ? renderResult.pages.map(p => p.element).filter(Boolean)
+            : [];
+          const list = resultPages.length ? resultPages : pages();
+
+          fitToWidth();
+          document.getElementById("zoomBar").style.display = "flex";
+          try { bridge.onRendered && bridge.onRendered(Math.max(1, list.length)); } catch (_) {}
+          notifyPageVisibility(list);
+        } catch (error) {
+          console.error(error);
+          fail(error && error.message ? error.message : String(error));
+        }
+      }
+
+      window.addEventListener("load", start, { once: true });
+      window.addEventListener("beforeunload", () => {
+        try { if (observer) observer.disconnect(); } catch (_) {}
+        try { if (renderResult && renderResult.dispose) renderResult.dispose(); } catch (_) {}
+      });
+    })();
+  </script>
+</body>
+</html>
