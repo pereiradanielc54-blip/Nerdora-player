@@ -2028,6 +2028,121 @@ jobs:
           node --check "$XLSX_ASSETS/exceljs.min.js"
           echo "v0.9.31: leitores novos aplicados (fluxo local sem base64, Word ajustado à tela, Excel leve somente-leitura)."
 
+      - name: Corrigir varreduras da aba Arquivos v0.9.32
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("extracted_project/app/src/main/java/com/nerdora/player/ui/FilesScreen.kt")
+          t = p.read_text(encoding="utf-8")
+          if "import kotlinx.coroutines.currentCoroutineContext" not in t:
+              t = t.replace("import kotlinx.coroutines.launch\n", "import kotlinx.coroutines.launch\nimport kotlinx.coroutines.currentCoroutineContext\nimport kotlinx.coroutines.ensureActive\nimport kotlinx.coroutines.yield\n", 1)
+
+          device = r"private fun scanDeviceFiles\(root: File, limit: Int = 30000\): Pair<List<DeviceFileItem>, Boolean> \{.*?\n\}"
+          device_code = """private fun scanDeviceFiles(root: File, limit: Int = 12000, maxDirs: Int = 1800, maxMillis: Long = 8000): Pair<List<DeviceFileItem>, Boolean> {
+              val result = ArrayList<DeviceFileItem>(2048)
+              val stack = ArrayDeque<File>()
+              val visited = HashSet<String>()
+              val rootPath = runCatching { root.canonicalPath }.getOrDefault(root.absolutePath)
+              val deadline = System.nanoTime() + maxMillis * 1_000_000L
+              stack.add(root)
+              var limited = false
+              var visitedCount = 0
+              while (stack.isNotEmpty()) {
+                  if (result.size >= limit || visitedCount >= maxDirs || System.nanoTime() >= deadline) {
+                      limited = true
+                      break
+                  }
+                  val dir = stack.removeLast()
+                  if (shouldHideSystemPath(dir) || isInsideNerdoraTrash(dir)) continue
+                  val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: continue
+                  if (canonical != rootPath && !canonical.startsWith(rootPath.trimEnd(File.separatorChar) + File.separator)) continue
+                  if (!visited.add(canonical)) continue
+                  visitedCount++
+                  val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+                  for (child in children) {
+                      if (result.size >= limit || System.nanoTime() >= deadline) {
+                          limited = true
+                          break
+                      }
+                      if (shouldHideSystemPath(child) || isInsideNerdoraTrash(child)) continue
+                      if (child.isDirectory) {
+                          if (visitedCount + stack.size < maxDirs) stack.add(child) else limited = true
+                      } else if (child.isFile) result += deviceItem(child)
+                  }
+                  if (limited) break
+              }
+              return result to (limited || stack.isNotEmpty())
+          }"""
+          t, n = re.subn(device, lambda _: device_code, t, count=1, flags=re.S)
+          assert n == 1, "scanDeviceFiles não encontrada"
+
+          quick = r"private fun scanQuickPublicFolders\(root: File, limit: Int = 6000\): List<String> \{.*?\n\}"
+          quick_code = """private suspend fun scanQuickPublicFolders(root: File, limit: Int = 3500, maxDirs: Int = 350, maxMillis: Long = 2500): List<String> {
+              val result = ArrayList<String>(512)
+              val stack = ArrayDeque<File>()
+              val visited = HashSet<String>()
+              val rootPath = runCatching { root.canonicalPath }.getOrDefault(root.absolutePath)
+              val deadline = System.nanoTime() + maxMillis * 1_000_000L
+              listOf(File(root, Environment.DIRECTORY_DOWNLOADS), File(root, Environment.DIRECTORY_DOCUMENTS))
+                  .filter { it.exists() && it.isDirectory && it.canRead() }.forEach(stack::add)
+              var visitedCount = 0
+              while (stack.isNotEmpty() && result.size < limit && visitedCount < maxDirs && System.nanoTime() < deadline) {
+                  currentCoroutineContext().ensureActive()
+                  val dir = stack.removeLast()
+                  if (shouldHideSystemPath(dir) || isInsideNerdoraTrash(dir)) continue
+                  val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: continue
+                  if (canonical != rootPath && !canonical.startsWith(rootPath.trimEnd(File.separatorChar) + File.separator)) continue
+                  if (!visited.add(canonical)) continue
+                  visitedCount++
+                  val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+                  for (child in children) {
+                      if (result.size >= limit || System.nanoTime() >= deadline) break
+                      if (shouldHideSystemPath(child) || isInsideNerdoraTrash(child)) continue
+                      if (child.isDirectory) {
+                          if (visitedCount + stack.size < maxDirs) stack.add(child)
+                      } else if (child.isFile) result += child.absolutePath
+                  }
+                  if (visitedCount % 24 == 0) yield()
+              }
+              return result
+          }"""
+          t, n = re.subn(quick, lambda _: quick_code, t, count=1, flags=re.S)
+          assert n == 1, "scanQuickPublicFolders não encontrada"
+
+          start = t.index("            val paths = withContext(Dispatchers.IO) { UniversalFileIndexCache.readPaths(context) }")
+          end = t.index("\n        } else {", start)
+          new = """            val paths = withContext(Dispatchers.IO) { UniversalFileIndexCache.readPaths(context) }
+            val cachedItems = withContext(Dispatchers.IO) {
+                paths.asSequence().map(::File).filter { it.exists() && it.isFile }
+                    .filterNot(::isInsideNerdoraTrash).map(::deviceItem).toList()
+            }
+            allFiles = cachedItems
+            scanLimited = UniversalFileIndexCache.wasLimited(context)
+            loading = false
+            val quickPaths = withContext(Dispatchers.IO) { scanQuickPublicFolders(root) }
+            val mergedPaths = (paths + quickPaths).distinct()
+            if (mergedPaths.size != paths.size) {
+                val additions = withContext(Dispatchers.IO) {
+                    quickPaths.asSequence().map(::File).filter { it.exists() && it.isFile }
+                        .filterNot(::isInsideNerdoraTrash).map(::deviceItem).toList()
+                }
+                allFiles = (cachedItems + additions).distinctBy { it.file.absolutePath }
+                withContext(Dispatchers.IO) { UniversalFileIndexCache.replace(context, mergedPaths, scanLimited) }
+            }"""
+          t = t[:start] + new + t[end:]
+          p.write_text(t, encoding="utf-8")
+          PY
+          sed -i -E 's/versionCode = [0-9]+/versionCode = 92/' extracted_project/app/build.gradle.kts
+          sed -i -E 's/versionName = "[^"]+"/versionName = "0.9.32"/' extracted_project/app/build.gradle.kts
+          grep -q 'versionName = "0.9.32"' extracted_project/app/build.gradle.kts
+          grep -q 'maxDirs: Int = 1800' extracted_project/app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
+          grep -q 'maxMillis: Long = 2500' extracted_project/app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
+          grep -q 'currentCoroutineContext().ensureActive()' extracted_project/app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
+          echo "v0.9.32: varreduras limitadas e índice em cache exibido antes da busca incremental."
+
       - name: Encontrar projeto Android
         id: android
         shell: bash
@@ -2104,7 +2219,7 @@ jobs:
         run: |
           grep -q 'rootProject.name = "NerdoraPlayer"' settings.gradle.kts
           grep -q 'applicationId = "com.nerdora.player"' app/build.gradle.kts
-          grep -q 'versionName = "0.9.31"' app/build.gradle.kts
+          grep -q 'versionName = "0.9.32"' app/build.gradle.kts
           test -f app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
           test -f app/src/main/java/com/nerdora/player/DocumentOpenActivity.kt
           grep -q 'android:name=".DocumentOpenActivity"' app/src/main/AndroidManifest.xml
@@ -2205,7 +2320,7 @@ jobs:
           test -f app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
           grep -q 'AppScreen.YOUTUBE -> YouTubeScreen' app/src/main/java/com/nerdora/player/ui/NerdoraPlayerApp.kt
           grep -q 'setPackage("com.google.android.youtube")' app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
-          echo "Nerdora Player v0.9.31 validado."
+          echo "Nerdora Player v0.9.32 validado."
 
       - name: Compilar APK Release (assinado só em push)
         id: build
