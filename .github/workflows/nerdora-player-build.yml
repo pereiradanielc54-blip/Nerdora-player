@@ -2143,6 +2143,31 @@ jobs:
           grep -q 'currentCoroutineContext().ensureActive()' extracted_project/app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
           echo "v0.9.32: varreduras limitadas e índice em cache exibido antes da busca incremental."
 
+      - name: Aplicar navegação e galeria v0.9.33
+        shell: bash
+        run: |
+          set -euo pipefail
+          UI="extracted_project/app/src/main/java/com/nerdora/player/ui"
+          cp .github/overlays/v0.9.33/GalleryScreen.kt "$UI/GalleryScreen.kt"
+          cp .github/overlays/v0.9.33/HomeScreen.kt "$UI/HomeScreen.kt"
+          cp .github/overlays/v0.9.33/LibraryScreen.kt "$UI/LibraryScreen.kt"
+          cp .github/overlays/v0.9.33/NerdoraOfficialBottomBar.kt "$UI/NerdoraOfficialBottomBar.kt"
+          cp .github/overlays/v0.9.33/NerdoraPlayerApp.kt "$UI/NerdoraPlayerApp.kt"
+
+          sed -i -E 's/versionCode = [0-9]+/versionCode = 93/' extracted_project/app/build.gradle.kts
+          sed -i -E 's/versionName = "[^"]+"/versionName = "0.9.33"/' extracted_project/app/build.gradle.kts
+
+          grep -q 'versionName = "0.9.33"' extracted_project/app/build.gradle.kts
+          grep -q 'fun GalleryScreen' "$UI/GalleryScreen.kt"
+          grep -q 'fun HomeScreen' "$UI/HomeScreen.kt"
+          grep -q 'fun LibraryScreen' "$UI/LibraryScreen.kt"
+          grep -q 'fun NerdoraOfficialBottomBar' "$UI/NerdoraOfficialBottomBar.kt"
+          grep -q 'fun NerdoraPlayerApp' "$UI/NerdoraPlayerApp.kt"
+          grep -q 'AppScreen.GALLERY' "$UI/NerdoraPlayerApp.kt"
+          grep -q 'OfficialNavItem("GALLERY", "Galeria"' "$UI/NerdoraOfficialBottomBar.kt"
+          grep -q 'MediaIndexCache.read' "$UI/NerdoraPlayerApp.kt"
+          echo "v0.9.33: galeria local, Home e navegação reorganizadas aplicadas."
+          
       - name: Encontrar projeto Android
         id: android
         shell: bash
@@ -2219,7 +2244,7 @@ jobs:
         run: |
           grep -q 'rootProject.name = "NerdoraPlayer"' settings.gradle.kts
           grep -q 'applicationId = "com.nerdora.player"' app/build.gradle.kts
-          grep -q 'versionName = "0.9.32"' app/build.gradle.kts
+          grep -q 'versionName = "0.9.33"' app/build.gradle.kts
           test -f app/src/main/java/com/nerdora/player/ui/FilesScreen.kt
           test -f app/src/main/java/com/nerdora/player/DocumentOpenActivity.kt
           grep -q 'android:name=".DocumentOpenActivity"' app/src/main/AndroidManifest.xml
@@ -2320,7 +2345,7 @@ jobs:
           test -f app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
           grep -q 'AppScreen.YOUTUBE -> YouTubeScreen' app/src/main/java/com/nerdora/player/ui/NerdoraPlayerApp.kt
           grep -q 'setPackage("com.google.android.youtube")' app/src/main/java/com/nerdora/player/ui/YouTubeScreen.kt
-          echo "Nerdora Player v0.9.32 validado."
+          echo "Nerdora Player v0.9.33 validado."
 
       - name: Compilar APK Release (assinado só em push)
         id: build
@@ -2420,8 +2445,8 @@ jobs:
           SUMS="final-apk/SHA256SUMS.txt"
           test -s "$APK"
           test -s "$SUMS"
-          TITLE="Nerdora Player v${VERSION} — Leitores novos de Word e Excel"
-          NOTES="Nerdora Player v${VERSION}: leitores de Word e Excel refeitos. O documento agora abre por fluxo local, sem carregar o arquivo inteiro codificado na memória, com progresso em etapas (lendo, interpretando, desenhando) e limite de tamanho conferido antes de abrir. Word: página ajustada à largura da tela ao abrir, zoom por botões e volta ao ajuste. Excel: leitor leve somente-leitura no lugar do editor pesado, com abas, células mescladas, estilos, formatos de número/data/moeda, painéis congelados e rolagem que só desenha as linhas visíveis. Gráficos e imagens de planilha continuam fora do leitor interno; use Abrir em outro app para esses casos."
+          TITLE="Nerdora Player v${VERSION} — Galeria e navegação reorganizadas"
+          NOTES="Nerdora Player v${VERSION}: galeria local reorganizada com filtros de fotos e vídeos, visualização por data e álbuns e carregamento paginado; Home reorganizada com atalhos e áreas de recentes, favoritos e continuar; navegação inferior oficial com Início, Galeria, Biblioteca, Arquivos e Ajustes. Mantidas as proteções de dados, Cofre, Lixeira, leitores Word/Excel e varredura limitada com cache progressivo das versões anteriores."
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "ERRO: a release $TAG já existe e não será sobrescrita. Suba a versão (versionCode/versionName) para publicar de novo."
             exit 1
